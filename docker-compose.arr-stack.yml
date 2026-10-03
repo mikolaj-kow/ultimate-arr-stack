@@ -166,6 +166,10 @@ services:
       - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
       - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}
       - SERVER_COUNTRIES=${VPN_COUNTRIES}
+      - PORT_FORWARD_ONLY=on    # Proton P2P/port forwarding
+      - VPN_PORT_FORWARDING=on
+      - |
+        VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'curl -s -X POST -H "Host: 127.0.0.1:8085" -H "Origin: http://127.0.0.1:8085/" -H "Referer: http://127.0.0.1:8085/" -d "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8085/api/v2/app/setPreferences'
       - TZ=${TZ}
       - DNS_ADDRESS=172.20.0.5
       # Health check targets, deliberately IP:port and not hostnames.
