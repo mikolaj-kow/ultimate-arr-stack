@@ -56,6 +56,8 @@ volumes:
     name: arr-stack_dnscrypt-config
   pihole-etc-pihole:
     name: arr-stack_pihole-etc-pihole
+  plex-config:
+    name: arr-stack_plex-config
 
 #########################
 # Networks              #
@@ -461,6 +463,41 @@ services:
     logging: *default-logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8096/health"]
+      interval: 1m
+      timeout: 30s
+      retries: 2
+      start_period: 30s
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # PLEX - Media server alongside Jellyfin, with 4K and separate 1080p libraries.
+  # CPU-only transcoding: no /dev/dri device is mounted.
+  # Access: NAS_IP:32400
+  # ═══════════════════════════════════════════════════════════════════════════
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    <<: *lsio-security
+    ports:
+      - "32400:32400"
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - VERSION=docker
+      - PLEX_CLAIM=${PLEX_CLAIM}
+    volumes:
+      - plex-config:/config
+      - ${MEDIA_ROOT}/media/movies:/media/movies:ro
+      - ${MEDIA_ROOT}/media/tv:/media/tv:ro
+      - ${MEDIA_ROOT}/media-1080p/movies:/media-1080p/movies:ro
+      - ${MEDIA_ROOT}/media-1080p/tv:/media-1080p/tv:ro
+    networks:
+      arr-stack:
+        ipv4_address: 172.20.0.7
+    restart: always
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:32400/identity"]
       interval: 1m
       timeout: 30s
       retries: 2
