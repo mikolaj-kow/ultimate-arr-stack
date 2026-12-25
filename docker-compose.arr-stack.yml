@@ -180,7 +180,7 @@ services:
       - PORT_FORWARD_ONLY=on
       - VPN_PORT_FORWARDING=on
       - |
-        VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'wget -q --tries=15 --waitretry=4 -O /dev/null --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8085/api/v2/app/setPreferences'
+        VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'wget -q --tries=15 --waitretry=4 --retry-connrefused -O /dev/null --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8085/api/v2/app/setPreferences'
       - TZ=${TZ}
       - DNS_ADDRESS=172.20.0.5
       # Health check targets, deliberately IP:port and not hostnames.
