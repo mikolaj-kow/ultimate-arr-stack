@@ -20,6 +20,40 @@ docker exec gluetun wget -qO- https://ifconfig.me
 
 If that shows a different IP from your home connection, gluetun is fine — leave the warnings alone. If it shows your real IP (or times out), see the gluetun logs for `tunnel down`, `auth failed`, or the container restarting — those are the actual failure modes worth chasing.
 
+## VPN: No Server Answers (Expired Subscription, Revoked Key or Blocked UDP)
+
+**Symptom:** Several notices arrive at once and none of them names a cause: Uptime Kuma's *VPN Check is down* and *qBittorrent is down*, Sonarr's *All indexers are unavailable*, Sonarr and Radarr's *Unable to communicate with qBittorrent*, and later a stuck-request notice blaming indexer backoff. gluetun is `unhealthy`, and `docker logs gluetun` repeats this every six seconds or so, usually with a different server each time:
+
+```
+INFO [wireguard] Connecting to 81.19.208.109:51820
+INFO [wireguard] Wireguard setup is complete. Note Wireguard is a silent protocol and it may or may not work, without giving any error message. ...
+WARN [vpn] restarting VPN because it failed to pass the healthcheck: startup check: all check tries failed: ... dial tcp4 1.1.1.1:443: i/o timeout ...
+```
+
+`check-vpn.sh` names the cause, and so does Kuma's *VPN Check is down* notice if `VPN_CHECK_PUSH_URL` is set ([UTILITIES.md](UTILITIES.md#the-vpn-check-and-why-it-is-a-push-monitor)):
+
+```
+FAIL  No VPN server has answered for 25 h across 7 servers (14,035 attempts). Most likely the Surfshark subscription has expired or the WireGuard key was revoked: check my.surfshark.com. If the account is active, check that outbound UDP 51820 is not blocked. ...
+```
+
+**Cause:** No server sends anything back. WireGuard returns no error, so from inside the stack an expired subscription, a key the provider has revoked, and outbound UDP blocked somewhere between the NAS and the internet look identical: the tunnel sends and never receives.
+
+```bash
+docker exec gluetun ip -s link show tun0    # RX bytes 0 on the current attempt
+docker logs gluetun 2>&1 | grep -o 'Connecting to [0-9.:]*' | sort | uniq -c   # every server, each failing
+```
+
+That message is from a real outage: the subscription had lapsed, and gluetun tried every server in its country for 25 hours before anyone looked.
+
+**Fix:**
+1. Check the account on the provider's site (Surfshark: my.surfshark.com) and renew it if it has lapsed.
+2. If the account is active, check that nothing between the NAS and the internet blocks outbound UDP to the server port (51820 for WireGuard on most providers): a router firewall change, a new router, the ISP.
+3. If it still fails ten minutes after renewing, the key may not have survived the lapse. Make a new one (Surfshark: VPN → Manual setup → Router → WireGuard), put it in `WIREGUARD_PRIVATE_KEY` in `.env`, and recreate gluetun and its dependents ([After a Gluetun RECREATE](#after-a-gluetun-recreate-not-just-a-restart-docker-restart-cannot-save-you)).
+
+**Leave gluetun retrying. Don't stop it or restart it.** The retry is how it heals: once the account works again, the next attempt gets an answer, and the services behind it keep their network because gluetun's container never restarted. In the outage above, the first attempt after the renewal connected half a second after it started, with the same key. A restart reconnects to the same servers with the same key, so it fixes nothing, and it costs the dependents their network namespace ([below](#apps-unreachable-after-a-vpn-reconnect-stale-network-namespace)).
+
+**Not this:** if the host can't get out either, `check-vpn.sh` says "The NAS's own connection is failing too" instead: look at the internet connection and DNS, not the VPN. If one server has failed for minutes and gluetun has tried no other, the server selection allows only that server; widen it, or bounce gluetun onto another ([Throttled VPN Exit Server](#indexers-all-slow--intermittently-failing-throttled-vpn-exit-server)).
+
 ## Indexers: New Releases Never Grab (VPN Exit Country Blocked)
 
 **Symptom:** A monitored episode/movie that is clearly out (aired days ago) never gets grabbed. Sonarr/Radarr history is empty for it, nothing is in the queue, and an interactive search returns **0 releases**. Prowlarr health shows `Indexers unavailable due to failures for more than 6 hours: EZTV` (or another indexer), and that indexer is auto-disabled.
@@ -115,6 +149,33 @@ docker restart prowlarr qbittorrent sabnzbd flaresolverr   # gluetun-recover doe
 
 Re-run the aggregate search to confirm it's back to ~1-2s. (Observed 2026-06-19: a throttled NL server gave a 54s search with two indexers at HTTP 500; `docker restart gluetun` + bouncing the dependents dropped it to **1.2s**, no config change.) If the new server is *also* slow, restart gluetun again to roll the dice on another. Only switch `VPN_COUNTRIES` (the section above) if you actually see HTTP 451 — that's a different problem.
 
+## Indexers: All Unavailable Every Monday Morning (UGOS Docker Auto-Update)
+
+**Symptom:** Early on a Monday, Sonarr and Radarr report **"All indexers are unavailable due to failures"**. Their logs show `Connection refused (gluetun:9696)`, and `docker ps` has **no `prowlarr` container at all** (or no `qbittorrent` / `sabnzbd`). A few hours later it is back, because the nightly backup's safety net ran `docker compose up -d` for whatever was missing. So it looks like a transient indexer blip, not a deleted container.
+
+**Cause:** the UGOS Docker app's own image updater. With **Update detection** and **Update as scheduled** on (weekly, Monday 04:00 by default), UGOS pulls any image whose tag was re-pushed upstream, **removes the old container**, and creates a new one from its saved settings. That create always fails for containers with `network_mode: "service:gluetun"`:
+
+```
+failed to create new container: ... conflicting options: port exposing and the container type network mode
+```
+
+The old container is already gone by then. The containers it *can* rebuild (traefik, gluetun-recover, sonarr, …) are recreated outside compose, which is what later makes `docker compose up -d --dry-run` want to recreate them. If it ever did this to gluetun, the whole VPN side would go down with it. (Observed 2026-10-12: Prowlarr missing 04:00–06:02. The same log showed it had already deleted qBittorrent, SABnzbd and Prowlarr on earlier Mondays.)
+
+**Fix:** UGOS **Docker** app → **Management** → **Image update** → untick **Update detection** → **Apply**. This stack pins image versions in its compose files; update them through the repo and compose, never through UGOS.
+
+**Restore anything it deleted** (dry-run first; see [After a Gluetun RECREATE](#after-a-gluetun-recreate-not-just-a-restart-docker-restart-cannot-save-you)):
+```bash
+cd /volume1/docker/arr-stack
+docker compose -f docker-compose.arr-stack.yml up -d --dry-run prowlarr 2>&1 | grep -iE 'recreate|creat'
+docker compose -f docker-compose.arr-stack.yml up -d prowlarr
+```
+
+**See what UGOS did:** its update runs are logged in a root-only SQLite database:
+```bash
+sudo sqlite3 -readonly /volume1/@appstore/com.ugreen.docker/db/docker_info_log.db \
+  "select created_at, content from docker_log order by id desc limit 30;"
+```
+
 ## Apps Unreachable After a VPN Reconnect (Stale Network Namespace)
 
 > **Note (v1.7.23):** Sonarr and Radarr were moved off the VPN onto the bridge, so they are **no longer affected** by this — a gluetun restart can't strand them. This section now applies only to the remaining VPN-bound apps: **qBittorrent, SABnzbd, Prowlarr, FlareSolverr**.
@@ -178,19 +239,25 @@ docker run --rm --network container:gluetun curlimages/curl:latest \
   -s --max-time 20 https://api.ipify.org        # should print the VPN exit IP
 ```
 
-**Fix (persistent, applied automatically):** `qbittorrent/custom-services.d/bind-vpn-interface` is mounted into the container. It waits for the WebUI, asserts the binding through the API, and re-checks every 5 minutes — so a rebuilt `qbittorrent-config` volume, or someone changing the setting by hand, self-heals within minutes. When it corrects the binding it also forces a re-announce, so stuck torrents recover immediately instead of waiting up to 30 minutes for their next scheduled announce.
+**Fix:** bind it once, and qBittorrent keeps the setting across restarts. Either:
+
+- run `QBIT_PASSWORD='yourpassword' ./scripts/configure-apps.sh`, which sets it with your other settings, or
+- in qBittorrent, Tools → Options → Advanced → **Network interface:** `tun0` → Save.
+
+**If the setting keeps getting lost:** the container also runs `qbittorrent/custom-services.d/bind-vpn-interface`, which sets the binding again every 5 minutes. It has no password, so it works only where qBittorrent lets local calls in without one, which a new install doesn't. Its log says which you have:
 
 ```bash
-docker compose -f docker-compose.arr-stack.yml up -d qbittorrent
-docker logs qbittorrent 2>&1 | grep bind-vpn-interface   # confirms what it set
+docker logs qbittorrent 2>&1 | grep bind-vpn-interface
 ```
 
-> **Do not "simplify" this into a `custom-cont-init.d` script that edits `qBittorrent.conf` directly.** That was tried and fails: qBittorrent rewrites the config from its in-memory state at startup, so keys written before the daemon starts are silently discarded. Verified against throwaway volumes — a pre-start script lost `Session\InterfaceName` every time, and on an existing config lost *both* keys. The WebUI API after startup is the only reliable path. (No credentials needed: `WebUI\LocalHostAuth=false` and `127.0.0.0/8` is in `WebUI\AuthSubnetWhitelist`.)
+> **Do not "simplify" this into a `custom-cont-init.d` script that edits `qBittorrent.conf` directly.** That was tried and fails: qBittorrent rewrites the config from its in-memory state at startup, so keys written before the daemon starts are silently discarded. Verified against throwaway volumes — a pre-start script lost `Session\InterfaceName` every time, and on an existing config lost *both* keys. The WebUI API after startup is the only reliable path.
 
-**Fix (manual, one-off)** — same change through the API, if you'd rather not recreate the container:
+**From the command line instead:**
 ```bash
-# Uses the qBittorrent WebUI API; QBIT_USER/QBIT_PASSWORD come from .env
-curl -s -c /tmp/qb -d "username=$QBIT_USER&password=$QBIT_PASSWORD" \
+# Your qBittorrent web login
+QBIT_USER='admin'
+QBIT_PASSWORD='your_password'
+curl -s -c /tmp/qb --data-urlencode "username=$QBIT_USER" --data-urlencode "password=$QBIT_PASSWORD" \
   http://172.20.0.3:8085/api/v2/auth/login
 curl -s -b /tmp/qb -X POST http://172.20.0.3:8085/api/v2/app/setPreferences \
   --data-urlencode 'json={"current_network_interface":"tun0","current_interface_address":""}'
@@ -216,6 +283,8 @@ This happened for real on 2026-08-01 (~20:30 BST): a single `--remove-orphans` r
 
 The same split has a second face: **recreate a service only via the file that defines it.** Attachments and settings that live in one file are silently dropped if the container is ever brought up through another path — e.g. traefik's `traefik-lan` macvlan (its `192.168.1.11` LAN presence) exists only in `docker-compose.traefik.yml`; a traefik container created without that file comes up bridge-only and **every `.lan` URL dies while the container still reports healthy** (also observed 2026-08-01).
 
+**Guard against it:** put `COMPOSE_IGNORE_ORPHANS=true` in `.env` (new installs have it from `.env.example`). Docker then stops suggesting the flag, and `up` refuses it. `down` doesn't: `down --remove-orphans` still deletes every container.
+
 If you actually need to prune an orphan, remove that one container by name with `docker rm`.
 
 ### After a Gluetun RECREATE (not just a restart), `docker restart` cannot save you
@@ -231,6 +300,13 @@ Error response from daemon: ... joining network namespace of container <old-id>:
 ```bash
 cd /volume1/docker/arr-stack
 docker compose -f docker-compose.arr-stack.yml up -d qbittorrent sabnzbd prowlarr flaresolverr
+```
+
+**If the new containers sit at `Created` for minutes:** compose starts none of gluetun's group until every old container is deleted, and deleting one with a large writable layer can take minutes on a busy NAS. The VPN stack is down meanwhile: on 2026-12-23 an old FlareSolverr, running since September, took 12 minutes. `docker ps -a --filter status=created` lists them, and starting them by hand brought the stack back:
+
+```bash
+docker start gluetun
+docker start qbittorrent sabnzbd prowlarr flaresolverr
 ```
 
 **If that compose command hangs:** a dependent that died mid-netns-join can land in a `Dead` state that dockerd can never remove (`docker rm -f` → "removal of container is already in progress", forever). Compose then wedges trying to replace it, or leaves the replacement under a hash-prefixed name (`<id>_flaresolverr`). The only cure is a Docker daemon restart, which also clears the Dead container (observed 2026-08-01 with flaresolverr; check nobody is streaming first):
@@ -270,7 +346,7 @@ docker stop sabnzbd
 # 2. Delete the postproc queue to clear the stuck job
 #    (The history API delete is NOT enough — the postproc queue is separate
 #    and will re-trigger the loop on every restart)
-sudo rm /volume1/@docker/volumes/arr-stack_sabnzbd-config/_data/admin/postproc2.sab
+docker run --rm -v arr-stack_sabnzbd-config:/config alpine rm /config/admin/postproc2.sab
 
 # 3. Delete all failed _UNPACK_ attempts to reclaim disk space
 rm -rf /volume1/data/usenet/incomplete/_UNPACK_<release_name>*
@@ -296,6 +372,60 @@ docker exec radarr curl -s -X POST "http://localhost:7878/api/v3/command" \
 
 **Prevention:** No SABnzbd setting fully prevents this. Monitor disk usage (Beszel/duc) and investigate if a movie stays at "Downloading 100%" for more than 30 minutes.
 
+## Sonarr or Radarr: Can't Write to Its Media Folder
+
+**Symptom:** New films or shows are requested and never download. `configure-apps.sh` says `Radarr can't write to /data/media/movies`, and Radarr's log says `Access to the path '/data/media/movies' is denied`. Jellyfin plays what is already there, and Radarr's own health page shows nothing wrong.
+
+**Cause:** The folder's owner or permissions shut out `PUID`, the user the apps run as. It happens after moving a NAS from UGOS to Debian: UGOS had its own access rules and could leave a folder with no permissions at all (`d---------`).
+
+**Fix:** With your own `PUID:PGID` and `MEDIA_ROOT` from `.env`:
+
+```bash
+sudo chown -R 1000:1000 /volume1/data/media /volume1/data/torrents /volume1/data/usenet
+sudo chmod -R u+rwX /volume1/data/media /volume1/data/torrents /volume1/data/usenet
+```
+
+Then search again for what was requested meanwhile: in Radarr, Wanted → Missing → **Search All**. The same in Sonarr.
+
+---
+
+## dnscrypt-proxy: `permission denied` on Its Config (PGID Group Missing)
+
+**Symptom:** On a new install, dnscrypt-proxy won't start. Its log shows `[FATAL] open /config/dnscrypt-proxy.toml: permission denied`, even though the repo's files belong to your user.
+
+**Cause:** `PGID` in `.env` is a group number the NAS doesn't have. dnscrypt-proxy runs as its own user (uid 65532) and reads the toml from the repo through the group `PGID` names. UGOS shares refuse any user or group the NAS doesn't know, so with no such group the read fails.
+
+**Diagnose:**
+```bash
+grep PGID .env
+getent group 1000      # your PGID; no output means the group doesn't exist
+```
+
+**Fix:** In UGOS, open **Control Panel** → **User Management** → **User group**, create a group and add your user to it. Look up its number with `getent group <name>`, make sure `PGID` in `.env` matches it, then recreate dnscrypt-proxy:
+
+```bash
+docker compose -f docker-compose.arr-stack.yml up -d dnscrypt-proxy
+```
+
+## Docker: "Pool overlaps with other one on this address space"
+
+**Symptom:** The first `docker compose up` stops with `Pool overlaps with other one on this address space`.
+
+**Cause:** This stack uses the network ranges `172.20.0.0/24` and `10.8.1.0/24`. Docker also hands out `172.20.x.x` to other projects on its own, so one you started earlier may already have it.
+
+**Diagnose:**
+```bash
+docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+```
+
+Look for another network whose range starts with `172.20.` or `10.8.1.`. Its name usually starts with the project's name.
+
+**Fix:** If nothing uses that network any more, delete it with `docker network rm` and its name. If a project uses it, let this stack start first:
+
+1. In the other project's folder, run `docker compose down`.
+2. In this stack's folder, run `docker compose -f docker-compose.arr-stack.yml up -d`.
+3. In the other project's folder, run `docker compose up -d`. Docker gives it a different range, unless its compose file asks for that one. If it does, change it there.
+
 ## Pi-hole: Doesn't Start After Reboot
 
 **Symptom:** After every NAS reboot, Pi-hole stays in `Exited (128)` state. All other containers start fine. Your network loses DNS resolution until you manually `docker start pihole`.
@@ -313,31 +443,39 @@ docker inspect pihole --format "{{.State.Error}}"
 # Look for: "listen tcp4 <IP>:53: bind: cannot assign requested address"
 
 # Confirm your IP is from DHCP
-ip addr show eth0 | grep inet
-# "dynamic" = DHCP (the problem). No "dynamic" = static (correct).
+ip -4 addr show | grep dynamic
+# A line with your NAS's address = DHCP (the problem). No output = static (correct).
 ```
 
-**Fix:** Configure a static IP on the NAS itself (not just a DHCP reservation on your router):
+**Fix:** Set a static IP on the NAS itself (not just a DHCP reservation on your router). Use the address in `NAS_IP`.
+
+**On a NAS** (Synology, QNAP), use its control panel's network settings. UGOS has the same setting but was seen going back to DHCP at reboot. If that happens to you, see [the next entry](#docker-ports-not-published-after-reboot-containers-running-nothing-listening) for starting the stack at boot.
+
+**On Debian**, a wrong value can cut off SSH, so have a screen and keyboard within reach. Find your port's name (the word after `dev`) and your router's address (the number after `via`):
+
 ```bash
-# Back up current config
-sudo cp /etc/network/interfaces.d/ifcfg-eth0 /etc/network/interfaces.d/ifcfg-eth0.bak
-
-# Edit to static (replace IP, gateway, netmask with YOUR network values)
-sudo tee /etc/network/interfaces.d/ifcfg-eth0 << 'EOF'
-auto eth0
-iface eth0 inet static
-    address 192.168.1.100
-    netmask 255.255.255.0
-    gateway 192.168.1.1
-    dns-nameservers 1.1.1.1 8.8.8.8
-iface eth0 inet6 dhcp
-EOF
-
-# Reboot and verify
-sudo reboot
-# After reboot: ip addr show eth0 should show NO "dynamic" flag
-# docker ps should show pihole Up
+ip route get 1.1.1.1
+sudo cat /etc/network/interfaces
 ```
+
+If the file has a line like `iface enp2s0 inet dhcp`, back the file up, then open it:
+
+```bash
+sudo cp /etc/network/interfaces /etc/network/interfaces.bak
+sudo nano /etc/network/interfaces
+```
+
+Replace that one line with these, using your own port name and addresses:
+
+```text
+iface enp2s0 inet static
+    address 192.168.1.50/24
+    gateway 192.168.1.1
+```
+
+Then check that `/etc/resolv.conf` has a `nameserver` line, and `sudo reboot`. Afterwards the check above should print nothing for that address, and `docker ps` should show pihole up.
+
+If your port isn't in that file, another program manages it. With a desktop installed it's usually NetworkManager: run `sudo nmtui`, choose **Edit a connection**, and set **IPv4 CONFIGURATION** to **Manual**.
 
 **Why DHCP reservation isn't enough:** A DHCP reservation on your router guarantees the same IP every time, but the NAS still *obtains* it via DHCP at boot. The DHCP handshake takes a few seconds — by which time Docker has already tried and failed to start Pi-hole. A static IP is configured directly on the NAS, so it's available the moment the interface comes up — no router involved, no delay.
 
@@ -409,6 +547,36 @@ docker exec pihole pihole -g   # confirm both lists succeed
 ```
 
 Current Pi-hole versions chown files back to `pihole` after each gravity run, so once corrected this shouldn't recur.
+
+## Seerr: Request Stuck for Weeks While the Release Exists (Three Naming Authorities)
+
+**Symptom:** A Seerr request shows *Processing* (or *Partially Available*) for weeks. Seerr's log says Sonarr or Radarr accepted it. Sonarr or Radarr shows the title, healthy. Nothing is in any queue, nothing has errored anywhere, and the release is on the indexers: a Prowlarr search finds it in seconds.
+
+**Cause:** Three services name the same programme three ways, and nothing checks that a request resolved into monitored, findable episodes. Seerr follows TMDB, Sonarr follows TVDB, and the release groups follow neither. In September 2026 ITV's two-part *70 Up* hit every failure mode at once and sat five weeks while EZTV and NZBgeek had both parts at 1080p:
+
+1. **A TMDB *movie* entry for a TV broadcast.** Seerr sent it to Radarr. Radarr marked it available and searched every night for a film-shaped release that can never exist: zero results, zero history, zero errors, Seerr *Processing* for ever.
+2. **A duplicate TMDB TV entry with no TVDB link** and a single "season 10". Seerr sent Sonarr `seasons: [10]`. Sonarr's TVDB record numbers the show's seasons by year (1964 … 2026), so season 10 matched nothing, every season stayed unmonitored, and Seerr logged "Sonarr accepted request".
+3. **Release groups name it `70.Up.S10E01`**, while Sonarr knows the show as *The Up Series* with no scene mapping. Even with a season monitored by hand, Sonarr's own search returned 0.
+
+The commonest cause turned out to be none of these. **Sonarr and Radarr only grab from their RSS sync; neither ever searches the backlog.** A release that RSS missed, because the indexer was in failure backoff that hour or the post fell outside the sync window, is never found until someone clicks Search. Two films sat 130 and 171 days with approved releases on NZBgeek since July; one `MoviesSearch` command grabbed and imported both within 30 seconds.
+
+**Diagnose:** the daily check names each stuck request and what to do; run it by hand with the requests it judged fine included:
+
+```bash
+./scripts/check-stuck-requests.sh -v
+```
+
+For a never-grabbed title it runs the app's own release search and says which case you have: a release it would take (RSS missed it), releases it rejects (with the reasons), nothing while an indexer is in backoff (don't trust the zero), or nothing at all, sorted by a Prowlarr search for the title. Searches are spaced and capped: a burst of fifteen interactive searches put NZBgeek and EZTV into Prowlarr's five-minute backoff and every search in that window returned 0, which reads exactly like "no indexer carries it". `GET /api/v1/indexerstatus` on Prowlarr is empty when no indexer is backed off.
+
+For one request by hand: open the title in Seerr and follow *Manage* to the Sonarr or Radarr entry it points at. In Sonarr, check which seasons are monitored and whether the requested season number exists at all. In Radarr, an empty *History* tab on an "available" movie means it has never found a single release.
+
+**Fix:**
+- *RSS missed it:* `./scripts/check-stuck-requests.sh --apply` queues the search, or click Search on the title in Sonarr or Radarr.
+- *Wrong season numbering:* re-request from the TVDB-linked entry (Seerr's search often lists the show twice; the right entry carries a TVDB id and the full season list), or monitor the right season in Sonarr and search it.
+- *TV broadcast in Radarr:* delete it from Radarr and from Seerr's requests, and request the series instead.
+- *Indexers name it differently:* find the release in Prowlarr and push it to Sonarr, or download it and import it by hand (Sonarr → Wanted → Manual Import).
+
+**Prevention:** `scripts/check-stuck-requests.sh --post --apply` runs daily from cron: it posts a panel notice the day a request passes its threshold (three days for TV, seven for a movie) and queues the search for anything RSS missed. Setup in [MAINTENANCE.md § Stuck Requests](MAINTENANCE.md#stuck-requests).
 
 ## Seerr: "/app/config volume mount was not configured properly"
 

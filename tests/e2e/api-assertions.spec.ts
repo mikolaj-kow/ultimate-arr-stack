@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { url, requireStackReachable, dockerExec, assertDownloadClientsHealthy, readSeerrApiKey } from './helpers';
+import { url, requireStackReachable, docker, dockerExec, assertDownloadClientsHealthy, readSeerrApiKey } from './helpers';
 
 // Split out of the former stack.spec.ts on 2026-08-16, alongside
 // ui-screenshots.spec.ts.
@@ -11,7 +11,7 @@ import { url, requireStackReachable, dockerExec, assertDownloadClientsHealthy, r
 // Sonarr's API and concluded the tunnel was up, on the stated premise that
 // "Sonarr/Radarr/qBittorrent run through Gluetun (network_mode:
 // service:gluetun)". That premise is false: Sonarr and Radarr were moved OFF
-// the VPN netns onto the bridge (docs/MIGRATION-arr-off-vpn.md), so the test
+// the VPN netns onto the bridge (docs/UPGRADING.md, v1.7.22 to v1.7.23), so the test
 // passed identically whether the VPN was working, misrouted, or leaking.
 // vpn-security.spec.ts compares real egress IPs per service instead.
 
@@ -49,6 +49,15 @@ test.describe('API assertions', () => {
       ]),
     );
   });
+
+  // `accessible` above only means the folder exists: Radarr said it of one it
+  // could not open. Asked as the app's own user, because root can open it.
+  for (const [app, folder] of [['radarr', '/data/media/movies'], ['sonarr', '/data/media/tv']]) {
+    test(`${app} can write to ${folder}`, () => {
+      requireStackReachable(test.skip);
+      docker(['exec', '-u', 'abc', app, 'sh', '-c', '[ -r "$1" ] && [ -w "$1" ] && [ -x "$1" ]', 'sh', folder]);
+    });
+  }
 
   test('Radarr — has movies', async ({ request }) => {
     const apiKey = process.env.RADARR_API_KEY;

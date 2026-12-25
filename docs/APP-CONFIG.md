@@ -41,7 +41,8 @@ Streams your media library to any device.
    - TV Shows: Content type "Shows", Folder `/data/media/tv`
    - Audiobooks (optional): Content type "Books", Folders `/data/media/audiobooks`, `/data/usenet/complete/other` and `/data/torrents/other` — the last two are where Prowlarr's search-page grabs land (see [4.6 step 8](#46-prowlarr-indexer-manager)), so an audiobook grabbed there appears in Jellyfin with no manual move. A Books library ignores anything that isn't audio or an ebook, so other downloads in that lane don't show up. **The Android TV app cannot play this library** — only the web client implements Books.
    - Audiobooks (TV) (optional): Content type "Music", Folder `/data/media/audiobooks-tv`. That folder holds `.m4a` hardlinks of the same files, made by `scripts/audiobooks-tv-mirror.sh` on a timer ([MAINTENANCE.md](MAINTENANCE.md#audiobooks-on-the-tv)); the TV app plays them as audio tracks with resume, no chapters.
-4. **Put TheTVDB first for TV:** Dashboard → Plugins → Catalog → **TheTVDB** → Install, then restart Jellyfin (check Dashboard → Active Devices first; a restart cuts any playback). In the plugin's settings tick **Import season name** → Save. Then Dashboard → Libraries → TV Shows → Manage Library → under **Series**, **Seasons** and **Episodes**, move **TheTVDB** above TheMovieDb in both *Metadata downloaders* and *Image fetchers* → OK.
+4. **Put TheTVDB first for TV:** Dashboard → Plugins → **Available** → **TheTVDB** → Install, then restart Jellyfin (check Dashboard → Active Devices first; a restart cuts any playback). In the plugin's settings tick **Import season name** → Save. Then Dashboard → Libraries → TV Shows → Manage Library → under **Series**, **Seasons** and **Episodes**, move **TheTVDB** above TheMovieDb in both *Metadata downloaders* and *Image fetchers* → OK.
+5. **Only if you use the Cloudflare tunnel:** Dashboard → Networking → **Known proxies:** `172.20.0.2, 172.20.0.12` → Save, then restart Jellyfin. Without it, Jellyfin treats visitors from the internet as if they were at home. Traefik needs a matching setting: see [Remote Access](REMOTE-ACCESS.md).
 
 > **Why TVDB for TV:** Sonarr files series by TVDB and names each folder with the TVDB id. Jellyfin ships with only TMDB, which cuts some shows up differently — TMDB lists Netflix's *Monster* as a separate show per season, TVDB as one anthology — and a TMDB split entry sometimes carries the anthology's TVDB id, so Jellyfin identifies the folder as the wrong season and puts that season's title and posters over the episodes you actually have (seen 2026-09-15: *Lizzie Borden* artwork on the Ed Gein season). With TheTVDB first, Jellyfin reads the database Sonarr wrote, and anthology seasons get their own names and posters. Shows already in the library keep their metadata and artwork until you refresh them (⋮ → Refresh metadata → Replace all images).
 
@@ -71,7 +72,7 @@ Receives download requests from Sonarr and Radarr and downloads files via torren
    </details>
 
 3. **Login:** Username `admin`, password from step 2
-4. **Change password immediately:** Tools → Options → Web UI → Authentication
+4. **Change password immediately:** Tools → Options → WebUI → Authentication. The temporary one stops working when qBittorrent restarts
 5. **Set Torrent Management Mode:** Tools → Options → Downloads → **Default Torrent Management Mode: Automatic**
    - This tells qBittorrent to use the category save path, enabling hardlinks between download and library directories
 6. **Create categories:** Right-click categories → Add
@@ -81,8 +82,9 @@ Receives download requests from Sonarr and Radarr and downloads files via torren
 
    > **Why categories matter:** Sonarr/Radarr tell qBittorrent which category to use when requesting downloads. qBittorrent puts files in the category's save path. After download completes, Sonarr/Radarr create hardlinks from `/data/torrents/tv` or `/data/torrents/movies` to your library (`/data/media/tv` or `/data/media/movies`). If categories don't match, downloads won't be found.
 
-7. **Set stall timeout:** Tools → Options → BitTorrent → Seeding Limits → **When inactive for:** `30` minutes → **Pause torrent**. This lets Sonarr/Radarr detect stalled downloads and automatically search for alternatives.
-8. **Set concurrent limits:** Tools → Options → Speed → Queue → **Maximum active downloads:** `5`, **Maximum active uploads:** `5`, **Maximum active torrents:** `10`. Prevents overloading the NAS when many torrents are queued.
+7. **Set stall timeout:** Tools → Options → BitTorrent → Seeding Limits → **When inactive seeding time reaches:** `30` minutes → **Stop torrent**. This lets Sonarr/Radarr detect stalled downloads and automatically search for alternatives.
+8. **Set concurrent limits:** Tools → Options → BitTorrent → Torrent Queueing → **Maximum active downloads:** `5`, **Maximum active uploads:** `5`, **Maximum active torrents:** `10`. Prevents overloading the NAS when many torrents are queued.
+9. **Keep torrents on the VPN:** Tools → Options → Advanced → **Network interface:** `tun0` → Save. Without it, torrents stay at 0% ([why](TROUBLESHOOTING.md#torrents-stall-forever-at-0--metadl-qbittorrent-not-bound-to-the-tunnel)).
 
 > **Optional:** [qBittorrent tuning](APP-CONFIG-ADVANCED.md#qbittorrent-tuning-trash-recommended) (TRaSH recommended settings for encryption, UPnP, VueTorrent mobile UI).
 
@@ -120,6 +122,7 @@ SABnzbd provides Usenet downloads as an alternative/complement to qBittorrent.
    > **Important:** Don't use relative paths like `Downloads/complete` - Sonarr/Radarr won't find them.
 
 4. **Get API Key:** Config (⚙️) → General → Copy **API Key**
+5. **If you'll use `sabnzbd.lan`:** run `./scripts/configure-apps.sh --only sabnzbd` on the NAS. SABnzbd has to trust Traefik first, and doesn't let you set that from its web page. Until then, `sabnzbd.lan` answers `403`.
 
 > **Optional:** [SABnzbd hardening](APP-CONFIG-ADVANCED.md#sabnzbd-hardening-trash-recommended) (TRaSH recommended settings for sorting, propagation, hostname whitelist).
 
@@ -144,7 +147,7 @@ Searches for TV shows, sends download links to qBittorrent/SABnzbd, and organize
    - Add → SABnzbd
    - Host: `gluetun` (SABnzbd is behind the VPN)
    - Port: `8080`
-   - **Note:** SABnzbd's `host_whitelist` must include `gluetun` or it returns `403 Forbidden`.
+   - **Note:** SABnzbd answers `403 Forbidden` unless its `host_whitelist` includes `gluetun`. `configure-apps.sh` adds it; by hand it's SABnzbd Config (⚙️) → Special → **host_whitelist**.
    - API Key: (from SABnzbd Config → General)
    - Category: `tv`
 
@@ -177,14 +180,44 @@ Searches for TV shows, sends download links to qBittorrent/SABnzbd, and organize
      - Release Title: `\b(dv|dovi|dolby[ .\-_]?vision)\b`
      - Release Title: `\bhdr|\bhlg\b|\bpq\b` — also check **Negate**
      - Release Title: `\b(blu-?ray|remux|bdrip|bdremux)\b` — also check **Negate**
-   - Settings → Custom Formats → + → Name: `DV HDR10 (Profile 8.1)` — **Regex** and **Required** on both:
+   - Settings → Custom Formats → + → Name: `DV HDR10 (Profile 8.1)` — **Regex** and **Required** on all three:
      - Release Title: `\b(dv|dovi|dolby[ .\-_]?vision)\b`
      - Release Title: `\bhdr|\bhlg\b|\bpq\b`
+     - Release Title: `^(?!.*\b(hybrid|p8|dvp8|for[ .\-_]?lg[ .\-_]?tvs?)\b).*\b(bd)?remux\b(?![^\[]*\])` — also check **Negate**
    - Settings → Profiles → your quality profile → `DV (Profile 5)` = `-1000`, `DV HDR10 (Profile 8.1)` = `500`
+   - Same profile → **Upgrade Until Custom Format Score** = `500`
 
+   > The upgrade-until score is what lets a Profile 8.1 release replace a file you already have. Left at `0`, a file that has reached the quality cutoff counts as finished, however good the release that turns up later. That matters most for HDR10+-only 4K WEB releases whose titles say only `HDR` (step 9 refuses the rest): a display with HDR10 but no HDR10+ (LG's 2020 OLEDs, for example) makes Jellyfin transcode or remux them instead of direct-playing. With the score at `500`, the upgrades it opens are to an 8.1 release or to a repack (step 10, which scores repacks well below 500), and an 8.1 file then sits at the cutoff, so nothing loops.
+   >
    > The disc-source exclusion is deliberate. UHD Blu-ray Dolby Vision is **Profile 7**, whose base layer *is* HDR10-compatible, so penalising it would trade good remuxes for worse WEB rips.
    >
+   > The third 8.1 condition keeps Profile 7 remuxes from earning the 8.1 score: their titles say `DV HDR10` too. The Jellyfin Android TV client on a Fire TV can't play Profile 7, so Jellyfin transcodes it and tone-maps the picture to SDR, while a plain HDR10 remux direct-plays in HDR. A remux marked as converted to 8.1 (`HYBRID`, `P8`, `For LGTVs`) keeps the score. The `(?![^\[]*\])` skips the `[Remux-2160p]` in a file's own name, so a converted remux still scores 500 once it is renamed.
+   >
    > With **Minimum Custom Format Score** left at `0`, the `-1000` makes Profile 5 a reject rather than a preference — the next-best release is taken instead. If you'd rather rank it down without refusing it outright, lower the profile's minimum score below `-1000`.
+
+9. **Refuse HDR10+ without Dolby Vision:** HDR10+ sits on an HDR10 base layer, but a display with HDR10 and no HDR10+ still doesn't get direct play. Jellyfin transcodes it instead, and on a Fire TV Cube driving an LG BX that froze within seconds. With Dolby Vision alongside, the player takes the DV and plays it.
+
+   Titles rarely say so. In one library, 2 of 68 HDR10+-only files came from a title saying `HDR10+`, and 66 from one saying `HDR`. The streaming service is the second signal: Amazon's `HDR` was HDR10+ 36 times in 37, Apple TV+'s and Paramount+'s every time, Netflix's never. Scene titles name no service and split evenly (27 HDR10+, 25 HDR10), so this leaves them alone; refusing them would refuse good HDR10 too. Step 8's upgrade-until score is what replaces those, once a Dolby Vision release appears.
+
+   - Settings → Custom Formats → + → Name: `HDR10+ (no DV)` — check **Regex** and **Required** on both conditions:
+     - Release Title: `(?<!\[)\bhdr10(\+|p\b|[ .\-_]?plus\b)|\b(amzn|atvp|pmtp)\b.*\bhdr\b|\bhdr\b.*\b(amzn|atvp|pmtp)\b`
+     - Release Title: `\b(dv|dovi|dolby[ .\-_]?vision)\b` — also check **Negate**
+   - Settings → Profiles → your quality profile → `HDR10+ (no DV)` = `-1000`
+
+   > Both conditions must be **Required**. A release-title condition left optional counts as matched whenever any other release-title condition in the format matches, so an optional first line would match every release without DV.
+   >
+   > The `(?<!\[)` keeps the file's own name out of it. A custom format matches the file name as well as the release title, and the TRaSH naming scheme writes `[HDR10Plus]` into the name from mediainfo. Without it, a scene `HDR` file would drop to `-1000` once imported, every other release of that episode would look like an upgrade, and each would be downloaded in turn.
+
+10. **Rank repacks by score, not ahead of everything:** Sonarr's default *Prefer and Upgrade* compares a release's revision before its custom format score, so a `PROPER` with no Dolby Vision beats an 8.1 release, and once it's on disk an 8.1 release can never replace it.
+    - Settings → Media Management → *File Management* (Show Advanced) → **Propers and Repacks** = `Do not Prefer`
+    - Settings → Custom Formats → add the three [TRaSH repack formats](https://trash-guides.info/Sonarr/sonarr-collection-of-custom-formats/#repackproper): `Repack/Proper`, `Repack2`, `Repack3`
+    - Settings → Profiles → your quality profile → `Repack/Proper` = `5`, `Repack2` = `6`, `Repack3` = `7`
+
+    > A repack then still replaces its own release, but loses to 8.1. Keep every repack score below the 8.1 score, or "Do not Prefer" puts a PROPER back ahead of Dolby Vision.
+
+11. **Refuse DTS 6.1:** Settings → Custom Formats → + → name `DTS 6.1`, one **Release Title** condition, **Regex** and **Required** ticked, value `(?<!\[)\bdts([ .\-_]?(hd|ma|es))*[ .\-_]?6[ .]1\b|(?<!\[)\bdts[ .\-_]?es\b`. Score it `-1000` in every quality profile. The Jellyfin Android TV client on a Fire TV passes DTS through as the core, and a DTS-HD MA 6.1 track (whose core is 6.1 too) stopped at 0 ms every time, while a 7.1 track with a 5.1 core played. The `(?<!\[)` keeps a file's own `[DTS-HD MA 6.1]` name out of it, so an imported file scores what its release did.
+
+12. **Refuse releases that put a dub ahead of English:** Settings → Custom Formats → + → name `Foreign dub first`, one **Release Title** condition, **Required** ticked, value `\b(ita|tr|tur|spa|esp|fre|fra|ger|rus|ukr|hin|pol|por)[ .\-_]+eng?\b|(?<!^)\bdual\b`. Score it `-1000` in every quality profile. Italian, Turkish and Brazilian groups (MeM, TURG, TOSSATO, BiOMA) re-release English shows as `ITA.ENG`, `ita-eng` or `DUAL`, with their dub as the default track, so the episode starts in Turkish. Many of these releases carry a Dolby Vision 8.1 picture, so step 8's `+500` would otherwise grab them as upgrades. The rule refuses those too: an episode that starts in English matters more than the picture. The groups put their own dub first on foreign-language shows as well, so the rule applies to every series. One thing it costs: anime releases marked `Dual-Audio` are refused too.
 
 ## 4.5 Radarr (Movies)
 
@@ -205,7 +238,7 @@ Searches for movies, sends download links to qBittorrent/SABnzbd, and organizes 
    - Add → SABnzbd
    - Host: `gluetun` (SABnzbd is behind the VPN)
    - Port: `8080`
-   - **Note:** SABnzbd's `host_whitelist` must include `gluetun` or it returns `403 Forbidden`.
+   - **Note:** SABnzbd answers `403 Forbidden` unless its `host_whitelist` includes `gluetun`. `configure-apps.sh` adds it; by hand it's SABnzbd Config (⚙️) → Special → **host_whitelist**.
    - API Key: (from SABnzbd Config → General)
    - Category: `movies`
 
@@ -225,7 +258,12 @@ Searches for movies, sends download links to qBittorrent/SABnzbd, and organizes 
    - Add condition: Release Title, value `\.iso$`, check **Regex**
    - Settings → Profiles → your quality profile → set `Reject ISO` to `-10000`
 
-8. **Refuse Dolby Vision Profile 5:** same two custom formats and scores as [Sonarr step 8](#44-sonarr-tv-shows) — Radarr needs them independently, and the disc-source exclusion matters more here, since UHD Blu-ray remuxes are Profile 7 and must not be penalised.
+8. **Refuse Dolby Vision Profile 5:** same two custom formats, scores and upgrade-until score as [Sonarr step 8](#44-sonarr-tv-shows) — Radarr needs them independently, and the disc-source exclusion matters more here, since UHD Blu-ray remuxes are Profile 7 and must not be penalised.
+9. **Refuse HDR10+ without Dolby Vision:** the same custom format and score as [Sonarr step 9](#44-sonarr-tv-shows). A UHD Blu-ray with HDR10+ and no Dolby Vision is refused too when its title says so.
+10. **Rank repacks by score:** the same setting, formats and scores as [Sonarr step 10](#44-sonarr-tv-shows) (Radarr's [repack formats](https://trash-guides.info/Radarr/Radarr-collection-of-custom-formats/#repackproper) are the same three).
+11. **Refuse releases that put a dub ahead of English:** the same custom format and score as [Sonarr step 12](#44-sonarr-tv-shows). Italian and Turkish groups re-release English films as `iTA-ENG`, `Ita.Eng`, `[TR-EN]` or `DUAL`, with their dub as the default track, so the film starts in Italian. Use the title, not a **Language** condition: Radarr reads a file's languages from its mediainfo, so a Language condition also hits English remuxes that carry extra dubs, and they would be re-downloaded over and over.
+12. **Refuse DTS 6.1:** the same custom format and score as [Sonarr step 11](#44-sonarr-tv-shows). Most 6.1 tracks are on films (DTS-ES and DTS-HD MA 6.1 Blu-rays).
+13. **Refuse 4K remuxes:** Settings → Custom Formats → + → name `Remux 2160p`, two conditions, both **Required**: **Resolution** `2160p`, and **Quality Modifier** `REMUX`. Score it `-1000` in every quality profile. A 4K remux averages 40 to 95 Mbps, more than a player on a 10/100 Ethernet port (a Fire TV Cube 3rd gen) can stream, and about half keep the disc's Dolby Vision Profile 7, which the Jellyfin Android TV client can't play. Radarr ranks quality before score, so a lower score alone changes nothing: only a score below the profile's **Minimum Custom Format Score** (`0`) stops a remux beating every encode. Leave this out if your players are wired at gigabit.
 
 ### Prefer Usenet over Torrents (Optional)
 
@@ -273,6 +311,7 @@ Manages torrent/Usenet indexers and syncs them to Sonarr/Radarr.
    - Settings → Indexers → Add FlareSolverr
    - Host: `http://localhost:8191` (FlareSolverr shares Gluetun's network with Prowlarr)
    - Tag: `flaresolverr`
+   - Put the same tag on each indexer behind Cloudflare: Indexers → the indexer → **Tags**. Prowlarr only sends tagged indexers through FlareSolverr.
    - **Note:** FlareSolverr doesn't bypass all Cloudflare protections - some indexers may still fail. If you have issues, [Byparr](https://github.com/ThePhaseless/Byparr) is a drop-in alternative using different browser tech.
 5. **Connect to Sonarr:**
    - Settings → Apps → Add → Sonarr
@@ -284,7 +323,7 @@ Manages torrent/Usenet indexers and syncs them to Sonarr/Radarr.
 8. **Download clients for Prowlarr's own search page** (optional but recommended): Settings → Download Clients → +
    - qBittorrent: Host `localhost`, Port `8085`, your qBittorrent username/password, Category `other`
    - SABnzbd: Host `localhost`, Port `8080`, SABnzbd API key, Category `other`
-   - `localhost` is right *here* — Prowlarr shares Gluetun's network with both clients. Create the `other` category in qBittorrent (4.1) and SABnzbd (Config → Categories, folder left blank) first.
+   - `localhost` is right *here* — Prowlarr shares Gluetun's network with both clients. Create the `other` category in qBittorrent (4.1) and SABnzbd (Config → Categories, **Folder/Path** `other`) first.
    - Sonarr and Radarr never use these; they grab through their own clients into `tv`/`movies`. This pair exists so the search page's download button works for anything that is neither — an ISO, an audiobook, music. Without it that button does nothing at all: no grab, no error, nothing in History.
    - Audiobooks grabbed this way play in Jellyfin if you add its Books library over both `other` folders (see [4.1](#41-jellyfin-media-server)).
 
@@ -292,25 +331,36 @@ Manages torrent/Usenet indexers and syncs them to Sonarr/Radarr.
 
 Lets users browse and request movies/TV shows.
 
-1. **Access:** `http://NAS_IP:5055`
-2. **Sign in with Jellyfin:**
-   - Jellyfin URL: `http://jellyfin:8096`
-   - Enter Jellyfin credentials
-3. **Set Jellyfin External URL:** Settings → Jellyfin → **External URL:** `http://jellyfin.lan` (or `http://NAS_IP:8096`) — makes "Play on Jellyfin" links work in your browser
-4. **Configure Services:**
-   - Settings → Services → Add Radarr:
+Open `http://NAS_IP:5055`. A first-run wizard walks you through four steps:
+
+1. **Choose Server Type:** click **Configure Jellyfin**.
+2. **Sign In:**
+   - **Jellyfin URL:** `jellyfin` (Jellyfin's Docker DNS name on the bridge), **Port:** `8096`, **Use SSL:** off, **URL Base:** empty
+   - **Email Address:** any address for your Seerr account
+   - Your Jellyfin admin username and password → **Sign In**. That account becomes Seerr's admin.
+3. **Configure Media Server:** click **Sync Libraries**, toggle **Movies** and **TV** on, click **Start Scan** (it carries on in the background), then **Continue**. Continue stays greyed out until a library is on.
+4. **Configure Services:** add both, then **Finish Setup**.
+   - **Add Radarr:**
+     - **Default Server:** on. Without it, requests never reach Radarr
      - **Hostname:** `radarr` (Radarr is on the bridge with its own Docker DNS name)
      - **Port:** `7878`
+     - **API Key:** from Radarr → Settings → General
+     - **Root Folder:** `/data/media/movies` (appears after **Test**)
      - **Quality Profile:** the one you want requests to use. If you ran [Configarr](UTILITIES.md#configarr-setup), its `UHD Bluray + WEB` (4K, falling back to 1080p) is one option. Avoid the built-in `Ultra-HD`: it is 4K-only, so a title with no 4K release never downloads
      - **External URL:** `http://radarr.lan` (or `http://NAS_IP:7878`) — makes "Open in Radarr" links work in your browser
-   - Settings → Services → Add Sonarr:
+   - **Add Sonarr:**
+     - **Default Server:** on, for the same reason
      - **Hostname:** `sonarr`
      - **Port:** `8989`
+     - **API Key:** from Sonarr → Settings → General
+     - **Root Folder:** `/data/media/tv` (appears after **Test**)
      - **Quality Profile:** your choice again (Configarr's is `WEB-2160p`; the built-in `Ultra-HD` is 4K-only here too)
      - **External URL:** `http://sonarr.lan` (or `http://NAS_IP:8989`)
-5. **Enable Jellyfin Libraries:** Settings → Jellyfin → toggle **Movies** and **TV** on → Save
-6. **Sync Libraries:** On the same page, click **Sync Libraries** then **Start Scan**
-7. **Take series metadata from TVDB:** Settings → Metadata → set both **TV Series** and **Anime** to **TheTVDB** → Save. `configure-apps.sh` does this for you (`--only seerr` to run just that step).
+
+After the wizard:
+
+5. **Set Jellyfin External URL:** Settings → Jellyfin → **External URL:** `http://jellyfin.lan` (or `http://NAS_IP:8096`) → Save. Skip this if you filled it in during the wizard. It makes "Play on Jellyfin" links work in your browser.
+6. **Take series metadata from TVDB:** Settings → Metadata → set both **TV Series** and **Anime** to **TheTVDB** → Save. `configure-apps.sh` does this for you once the wizard is finished (`--only seerr` to run just that step).
 
 > **Why libraries matter:** Without this, Seerr doesn't know what's already in your Jellyfin library. Movies and shows will stay stuck at "Requested" even after they're downloaded and playable.
 
@@ -321,22 +371,23 @@ Lets users browse and request movies/TV shows.
 Automatically downloads subtitles for your media.
 
 1. **Access:** `http://NAS_IP:6767`
-2. **Enable Authentication:** Settings → General → Security → Forms
+2. **Enable Authentication:** Settings → Application → General → Security → **Authentication:** Forms, with a username and password
 3. **Languages — do this before connecting Sonarr/Radarr:** Settings → Languages:
-   - Under *Languages Filter*, tick **English**
-   - Under *Languages Profiles*, add a profile named **English** containing English
-   - Under *Default Settings*, set that profile as the default for both **Series** and **Movies**, then Save
+   - **Selection:** under *Languages Filter*, tick **English**
+   - **Profiles:** add a profile named **English** containing English
+   - Still under **Profiles**, set it as the default for newly added **Series** and **Movies**, then Save
 
    > **Why first:** Bazarr stamps the default profile onto a series or movie only when it first inserts the row (v1.6.0 `sonarr/sync/parser.py` and `radarr/sync/parser.py`: `if action == 'insert'`; later syncs never touch it), and connecting Sonarr/Radarr starts that first sync immediately. Set the profile afterwards and your existing library has none — only titles added later get it, and you're left fixing the rest with Mass Edit. `configure-apps.sh` runs these in the same order: it manages the profile named **English** (or adopts one whose languages are exactly English, whatever it's called), creates it with the next free id if there isn't one, points both defaults at that id, and leaves any other profiles alone.
-4. **Connect to Sonarr:** Settings → Sonarr → Address `sonarr`, Port `8989` (Sonarr is on the bridge)
-5. **Connect to Radarr:** Settings → Radarr → Address `radarr`, Port `7878` (Radarr is on the bridge)
+4. **Connect to Sonarr:** Settings → Library → Sonarr → Address `sonarr`, Port `8989` (Sonarr is on the bridge)
+5. **Connect to Radarr:** Settings → Library → Radarr → Address `radarr`, Port `7878` (Radarr is on the bridge)
 6. **Add Providers:** Settings → Providers (OpenSubtitles, etc.)
-7. **Enable Subtitle Sync:** Settings → Subtitles → Subtitle Synchronization:
-   - **Subtitle Synchronization:** On — enables `ffsubsync` to re-time subtitles against the audio track
+7. **Enable Subtitle Sync:** Settings → Subtitles → Processing → Audio Synchronization:
+   - **Enable Automatic Subtitles Audio Synchronization:** On — enables `ffsubsync` to re-time subtitles against the audio track
    - **Series Score Threshold:** On (default 90) — auto-syncs series subs scoring below this
    - **Movies Score Threshold:** On (default 70) — auto-syncs movie subs scoring below this
 
    > **Why:** Jellyfin's web player has no manual subtitle delay control. If subs are out of sync, the only fix is re-timing the subtitle file itself — which is exactly what this does.
+8. **Notifications (optional):** if you use [Home Assistant](HOME-ASSISTANT.md), Settings → Notifications → **JSON**, pointed at the same webhook as everything else ([HOME-ASSISTANT.md, Step 2](HOME-ASSISTANT.md#step-2-point-every-sender-at-it) has the URL). `configure-apps.sh` sets it from `HA_WEBHOOK_URL` in `.env`.
 
 ## 4.9 Pi-hole (DNS)
 
