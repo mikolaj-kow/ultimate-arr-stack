@@ -8,7 +8,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     seerr-kal:
       rule: "Host(`seerr.kal.cmos.win`)"
@@ -17,7 +17,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     jellyseerr-kal:
       rule: "Host(`jellyseerr.kal.cmos.win`)"
@@ -27,7 +27,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     jellyseer-kal:
       rule: "Host(`jellyseer.kal.cmos.win`)"
@@ -37,7 +37,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     sonarr-kal:
       rule: "Host(`sonarr.kal.cmos.win`)"
@@ -46,7 +46,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     radarr-kal:
       rule: "Host(`radarr.kal.cmos.win`)"
@@ -55,7 +55,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     prowlarr-kal:
       rule: "Host(`prowlarr.kal.cmos.win`)"
@@ -64,7 +64,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     bazarr-kal:
       rule: "Host(`bazarr.kal.cmos.win`)"
@@ -73,7 +73,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     qbit-kal:
       rule: "Host(`qbit.kal.cmos.win`)"
@@ -82,7 +82,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     sabnzbd-kal:
       rule: "Host(`sabnzbd.kal.cmos.win`)"
@@ -91,17 +91,16 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     traefik-kal:
       rule: "Host(`traefik.kal.cmos.win`)"
       entryPoints: [websecure]
-      middlewares: [dashboard-auth@docker]
       service: api@internal
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     pihole-kal:
       rule: "Host(`pihole.kal.cmos.win`)"
@@ -110,7 +109,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     uptime-kal:
       rule: "Host(`uptime.kal.cmos.win`)"
@@ -119,7 +118,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     duc-kal:
       rule: "Host(`duc.kal.cmos.win`)"
@@ -128,7 +127,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
     beszel-kal:
       rule: "Host(`beszel.kal.cmos.win`)"
@@ -137,7 +136,7 @@ http:
       tls:
         certResolver: letsencrypt
         domains:
-          main: "*.kal.cmos.win"
+          - main: "*.kal.cmos.win"
 
   middlewares:
     jellyseerr-kal-redirect:
