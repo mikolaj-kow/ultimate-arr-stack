@@ -36,6 +36,8 @@ certificatesResolvers:
       storage: "/acme/acme.json"
       dnsChallenge:
         provider: "spaceship"
+        propagation:
+          delayBeforeChecks: 30s
 
 # Providers
 providers:
