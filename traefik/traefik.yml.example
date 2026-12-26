@@ -38,7 +38,7 @@ certificatesResolvers:
         provider: "spaceship"
         propagation:
           delayBeforeChecks: 30s
-          requireAllRNS: true
+          requireAllRNS: false
 
 # Providers
 providers:
