@@ -1,0 +1,208 @@
+# HTTPS routing for *.kal.cmos.win
+http:
+  routers:
+    jellyfin-kal:
+      rule: "Host(`jellyfin.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: jellyfin-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    seerr-kal:
+      rule: "Host(`seerr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: seerr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    jellyseerr-kal:
+      rule: "Host(`jellyseerr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      middlewares: [jellyseerr-kal-redirect]
+      service: seerr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    jellyseer-kal:
+      rule: "Host(`jellyseer.kal.cmos.win`)"
+      entryPoints: [websecure]
+      middlewares: [jellyseerr-kal-redirect]
+      service: seerr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    sonarr-kal:
+      rule: "Host(`sonarr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: sonarr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    radarr-kal:
+      rule: "Host(`radarr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: radarr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    prowlarr-kal:
+      rule: "Host(`prowlarr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: prowlarr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    bazarr-kal:
+      rule: "Host(`bazarr.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: bazarr-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    qbit-kal:
+      rule: "Host(`qbit.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: qbit-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    sabnzbd-kal:
+      rule: "Host(`sabnzbd.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: sabnzbd-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    traefik-kal:
+      rule: "Host(`traefik.kal.cmos.win`)"
+      entryPoints: [websecure]
+      middlewares: [dashboard-auth@docker]
+      service: api@internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    pihole-kal:
+      rule: "Host(`pihole.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: pihole-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    uptime-kal:
+      rule: "Host(`uptime.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: uptime-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    duc-kal:
+      rule: "Host(`duc.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: duc-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+    beszel-kal:
+      rule: "Host(`beszel.kal.cmos.win`)"
+      entryPoints: [websecure]
+      service: beszel-kal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          main: "*.kal.cmos.win"
+
+  middlewares:
+    jellyseerr-kal-redirect:
+      redirectRegex:
+        regex: "^https://jellyseer{1,2}[.]kal[.]cmos[.]win(.*)"
+        replacement: "https://seerr.kal.cmos.win${1}"
+        permanent: true
+
+  services:
+    jellyfin-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.4:8096"
+
+    seerr-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.8:5055"
+
+    sonarr-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.10:8989"
+
+    radarr-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.11:7878"
+
+    prowlarr-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.3:9696"
+
+    bazarr-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.9:6767"
+
+    qbit-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.3:8085"
+
+    sabnzbd-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.3:8080"
+
+    pihole-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.5:80"
+
+    uptime-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.13:3001"
+
+    duc-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.14:80"
+
+    beszel-kal:
+      loadBalancer:
+        servers:
+          - url: "http://172.20.0.15:8090"

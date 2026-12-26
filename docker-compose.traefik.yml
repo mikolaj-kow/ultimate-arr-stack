@@ -37,12 +37,16 @@ services:
       # Answers only if you set `api: insecure: true` in traefik/traefik.yml,
       # which opens the dashboard without a password. As shipped, use traefik.lan.
       - "9090:8080"
+      - "443:443"
     environment:
       - TZ=${TZ}
+      - SPACESHIP_API_KEY=${SPACESHIP_API_KEY}
+      - SPACESHIP_API_SECRET=${SPACESHIP_API_SECRET}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik/traefik.yml:/traefik.yml:ro
       - ./traefik/dynamic:/dynamic:ro
+      - arr-stack_traefik-acme:/acme
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=arr-stack"
@@ -81,3 +85,7 @@ networks:
       config:
         - subnet: ${LAN_SUBNET}
           gateway: ${LAN_GATEWAY}
+
+volumes:
+  arr-stack_traefik-acme:
+    name: arr-stack_traefik-acme

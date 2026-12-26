@@ -26,6 +26,17 @@ entryPoints:
       trustedIPs:
         - "172.20.0.12/32"
 
+  websecure:
+    address: ":443"
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: "admin@kal.cmos.win"
+      storage: "/acme/acme.json"
+      dnsChallenge:
+        provider: "spaceship"
+
 # Providers
 providers:
   docker:
